@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1E1E1E" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#F8F9FA" media="(prefers-color-scheme: light)">
-  <meta name="description" content="Masrof Dar — suivi des dépenses de la famille, 100% hors ligne.">
-  <title>Masrof Dar</title>
+  <meta name="description" content="Masrof Yawmi — masarif w madakhil dyal kol nhar, 100% hors ligne.">
+  <title>Masrof Yawmi</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -20,31 +20,44 @@
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
         </span>
-        <h1>Masrof Dar</h1>
+        <h1>Masrof Yawmi</h1>
       </div>
       <div class="topbar-actions">
         <button class="icon-btn" id="themeBtn" type="button" aria-label="Changer le thème" title="Thème">
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>
         </button>
-        <button class="icon-btn" id="backupBtn" type="button" aria-label="Sauvegarde / Export" title="Sauvegarde / Export">
+        <button class="icon-btn has-badge" id="backupBtn" type="button" aria-label="Sauvegarde / Export" title="Sauvegarde / Export">
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="badge" id="backupDot" hidden></span>
         </button>
       </div>
     </header>
 
     <div class="banner" id="storageBanner" hidden></div>
 
+    <!-- Backup reminder -->
+    <div class="backup-banner" id="backupBanner" hidden>
+      <span id="backupBannerText"></span>
+      <button type="button" class="btn btn-primary" id="backupBannerBtn">Envoyer vers Gmail</button>
+    </div>
+
     <main>
-      <!-- Month selector -->
-      <section class="month-nav" aria-label="Chhar / Mois">
-        <button class="icon-btn" id="prevMonth" type="button" aria-label="Chhar li fat">
+      <!-- Masarif / Madakhil -->
+      <div class="views" id="viewTabs" role="radiogroup" aria-label="Masarif ou Madakhil">
+        <button type="button" role="radio" data-view="exp" aria-checked="true">💸 Masarif</button>
+        <button type="button" role="radio" data-view="inc" aria-checked="false">💰 Madakhil</button>
+      </div>
+
+      <!-- Date / range selector -->
+      <section class="month-nav" aria-label="Période">
+        <button class="icon-btn" id="prevMonth" type="button" aria-label="Précédent">
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <label class="month-label">
           <span id="monthText">—</span>
-          <input type="month" id="monthInput" aria-label="Khtar chhar">
+          <input type="month" id="monthInput" aria-label="Khtar tarikh">
         </label>
-        <button class="icon-btn" id="nextMonth" type="button" aria-label="Chhar jay">
+        <button class="icon-btn" id="nextMonth" type="button" aria-label="Suivant">
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </section>
@@ -61,17 +74,22 @@
 
       <!-- Total -->
       <section class="total-card">
-        <p class="total-label" id="totalLabel">Majmou3 dyal chhar · Total du mois</p>
+        <p class="total-label" id="totalLabel">Masarif</p>
         <p class="total-amount" id="monthTotal">0,00 DH</p>
         <p class="total-meta" id="monthCount">0 masrouf</p>
+        <div class="balance" aria-label="Masarif, Madakhil et Safi">
+          <div><span>Masarif</span><b id="balExp">0,00 DH</b></div>
+          <div><span>Madakhil</span><b id="balInc">0,00 DH</b></div>
+          <div><span>Safi / Reste</span><b id="balNet">0,00 DH</b></div>
+        </div>
       </section>
 
-      <!-- Per category -->
+      <!-- Per category (Masarif only) -->
       <section class="cats" id="catTotals" aria-label="Total par catégorie"></section>
 
       <!-- Filter -->
       <section class="filter" aria-label="Filtrer">
-        <div class="chips" id="filterChips" role="radiogroup" aria-label="Filtrer par catégorie"></div>
+        <div class="chips" id="filterChips" role="radiogroup" aria-label="Filtrer"></div>
       </section>
 
       <!-- List -->
@@ -83,7 +101,7 @@
     </button>
   </div>
 
-  <!-- Add / Edit sheet -->
+  <!-- Add / Edit sheet (masrouf or dakhel) -->
   <dialog class="sheet" id="expenseDialog" aria-labelledby="formTitle">
     <form id="expenseForm" method="dialog" novalidate>
       <div class="sheet-handle" aria-hidden="true"></div>
@@ -104,7 +122,7 @@
       </label>
 
       <fieldset class="field">
-        <legend class="field-label">Catégorie / Chkoun</legend>
+        <legend class="field-label" id="catLegend">Catégorie / Chkoun</legend>
         <div class="cat-picker" id="catPicker" role="radiogroup"></div>
       </fieldset>
 
@@ -118,7 +136,7 @@
       </div>
 
       <label class="field">
-        <span class="field-label">Note <small>(ikhtiyari / optionnel)</small></span>
+        <span class="field-label" id="noteLabel">Note <small>(ikhtiyari / optionnel)</small></span>
         <input id="noteInput" name="note" type="text" maxlength="80" placeholder="ex: T9adiya" autocomplete="off" list="noteSuggestions">
         <datalist id="noteSuggestions"></datalist>
         <div class="note-chips" id="noteChips"></div>
@@ -155,20 +173,55 @@
       <p class="hint" id="backupStats">—</p>
 
       <div class="backup-block">
-        <h3>CSV (Excel / Sheets)</h3>
-        <p class="hint">Date, Time, Category, Amount_DH, Mazout_DH, Note — kolchi, machi ghir had chhar.</p>
-        <button class="btn btn-primary btn-block" type="button" id="csvBtn">Télécharger / Partager CSV</button>
+        <h3>Sauvegarde complète (JSON)</h3>
+        <p class="hint">Masarif + Madakhil. Bih t9der tredd kolchi f telephone jdid.</p>
+        <button class="btn btn-primary btn-block" type="button" id="gmailBtn">📧 Envoyer vers Gmail</button>
+        <button class="btn btn-secondary btn-block" type="button" id="jsonBtn">Télécharger JSON</button>
+        <label class="btn btn-ghost btn-block file-btn">
+          Restaurer JSON
+          <input type="file" id="restoreInput" accept="application/json,text/plain,.json,.txt">
+        </label>
+        <p class="hint small">L-restauration katzid mn l-fichier (masarif w madakhil). Li 3ndhom nafs l-ID kaytbedlo. Walo ma kaytmse7.</p>
       </div>
 
       <div class="backup-block">
-        <h3>Sauvegarde complète (JSON)</h3>
-        <p class="hint">Sift had l-fichier l Gmail wla Drive. Bih t9der tredd kolchi f telephone jdid.</p>
-        <button class="btn btn-secondary btn-block" type="button" id="jsonBtn">Sauvegarde JSON</button>
-        <label class="btn btn-ghost btn-block file-btn">
-          Restaurer JSON
-          <input type="file" id="restoreInput" accept="application/json,.json">
+        <h3>⏰ Rappel de sauvegarde</h3>
+        <label class="setting">
+          <span>Fakkarni kol</span>
+          <select id="everySel">
+            <option value="0">Jamais</option>
+            <option value="1">1 jour</option>
+            <option value="3">3 jours</option>
+            <option value="7">7 jours</option>
+          </select>
         </label>
-        <p class="hint small">L-restauration katzid les dépenses mn l-fichier. Li 3ndhom nafs l-ID kaytbedlo. Walo ma kaytmse7.</p>
+        <p class="hint" id="lastBackupText">—</p>
+      </div>
+
+      <div class="backup-block">
+        <h3>🤖 Auto-Backup Gmail <small>(Google Apps Script)</small></h3>
+        <p class="hint">Optionnel. Colle l’URL de ton script Google (…/exec) w l-code secret. L’application katsift sauvegarde l Gmail dyalek wa7dha mlli tkoun m7lola w fiha internet.</p>
+        <input id="hookUrl" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false">
+        <input id="hookToken" type="text" placeholder="Code secret (TOKEN)" autocomplete="off" spellcheck="false">
+        <label class="setting">
+          <span>Sift ta b3d</span>
+          <select id="hookAfter">
+            <option value="0">— (ghir b l-wa9t)</option>
+            <option value="5">5 changements</option>
+            <option value="10">10 changements</option>
+            <option value="20">20 changements</option>
+          </select>
+        </label>
+        <button class="btn btn-secondary btn-block" type="button" id="hookTest">Tester / Envoyer maintenant</button>
+        <p class="hint" id="hookStatus">Non configuré.</p>
+      </div>
+
+      <div class="backup-block">
+        <h3>CSV (Excel / Sheets)</h3>
+        <div class="btn-row">
+          <button class="btn btn-ghost" type="button" id="csvBtn">CSV Masarif</button>
+          <button class="btn btn-ghost" type="button" id="csvIncBtn">CSV Madakhil</button>
+        </div>
       </div>
     </div>
   </dialog>

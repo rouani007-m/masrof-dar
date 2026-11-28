@@ -405,3 +405,49 @@ h1, h2, h3, p { margin: 0; }
 .cat-opt { padding: 0 10px; gap: 8px; }
 .sheet-actions .btn { white-space: nowrap; }
 .sheet-actions .btn-danger { flex: none; padding: 0 16px; }
+
+/* ---------- Masarif / Madakhil switch ---------- */
+.views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 6px; }
+.views button {
+  min-height: 48px; border-radius: 14px; border: 2px solid var(--line);
+  background: var(--surface); color: var(--muted); font-weight: 700; font-size: 16px;
+}
+.views button[aria-checked="true"] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+body.view-inc .views button[data-view="inc"][aria-checked="true"] { border-color: var(--c-mohammed); background: color-mix(in srgb, var(--c-mohammed) 14%, var(--surface)); }
+body.view-inc .total-card { border-top-color: var(--c-mohammed); }
+
+/* Balance strip inside the total card */
+.balance {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+}
+.balance div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.balance span { font-size: 12px; color: var(--muted); }
+.balance b { font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.balance b.pos { color: var(--accent); }
+.balance b.neg { color: var(--danger); }
+
+.item-amount.inc { color: var(--accent); }
+
+/* Backup reminder */
+.has-badge { position: relative; }
+.badge {
+  position: absolute; top: 8px; right: 8px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--bg);
+}
+.backup-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 4px 0 10px; padding: 10px 10px 10px 14px; border-radius: 14px;
+  background: var(--accent-soft); font-size: 14px;
+}
+.backup-banner .btn { min-height: 40px; font-size: 14px; padding: 0 12px; flex: none; }
+
+/* Backup settings */
+.backup-block h3 small { font-weight: 500; color: var(--muted); font-size: 13px; }
+.backup-block input[type="url"], .backup-block input[type="text"], .backup-block select {
+  height: 48px; width: 100%; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface); font-size: 15px;
+}
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 15px; }
+.setting select { width: auto; min-width: 150px; }
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

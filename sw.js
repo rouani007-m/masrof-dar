@@ -1,5 +1,5 @@
-// Masrof Dar service worker: cache the app shell so it opens with no network.
-const CACHE = 'masrof-dar-v9';
+// Masrof Yawmi service worker: cache the app shell so it opens with no network.
+const CACHE = 'masrof-yawmi-v8'; // bump on every update
 const SHELL = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

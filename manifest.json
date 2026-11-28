@@ -1,7 +1,7 @@
 {
-  "name": "Masrof Dar",
-  "short_name": "Masrof Dar",
-  "description": "Suivi des dépenses de la famille, 100% hors ligne.",
+  "name": "Masrof Yawmi",
+  "short_name": "Masrof Yawmi",
+  "description": "Masarif w madakhil dyal kol nhar, 100% hors ligne.",
   "lang": "fr",
   "start_url": "./index.html",
   "scope": "./",

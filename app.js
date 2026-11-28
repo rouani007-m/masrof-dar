@@ -1,9 +1,12 @@
-/* Masrof Dar — offline family expense tracker (vanilla JS, IndexedDB) */
+/* Masrof Yawmi — offline expense & income tracker (vanilla JS, IndexedDB) */
 (() => {
   'use strict';
 
   // ---------- Config ----------
-  // Active categories (shown in the form, cards and filters).
+  const APP = 'masrof-yawmi';
+  const APP_NAME = 'Masrof Yawmi';
+
+  // Expense categories (shown in the form, cards and filters).
   const CATEGORIES = [
     { key: 'dar',      label: 'Dar / T9adiya', icon: '🏠', color: 'var(--c-dar)' },
     { key: 'ana',      label: 'Ana',           icon: 'A',  color: 'var(--c-ana)' },
@@ -13,22 +16,32 @@
     { key: 'hayat',    label: 'Hayat',         icon: 'H',  color: 'var(--c-hayat)' },
     { key: 'voiture',  label: 'Voiture',       icon: '🚗', color: 'var(--c-voiture)' },
   ];
-  // Retired categories: old records keep them (we can't guess which child "Weldi"/"Benti" meant).
-  // They show up in cards/filters only while some record still uses them; edit a record to move it.
+  // Retired categories: old records keep them; they show only while some record still uses them.
   const LEGACY = [
-    { key: 'mrati', label: 'Mrati (ancien)', icon: '👩', color: 'var(--c-legacy)', legacy: true },
     { key: 'weldi', label: 'Weldi (ancien)', icon: '👦', color: 'var(--c-legacy)', legacy: true },
     { key: 'benti', label: 'Benti (ancien)', icon: '👧', color: 'var(--c-legacy)', legacy: true },
     { key: 'autre', label: 'Autre (ancien)', icon: '•',  color: 'var(--c-legacy)', legacy: true },
   ];
   const CAT = Object.fromEntries([...CATEGORIES, ...LEGACY].map(c => [c.key, c]));
-  // Old key/label → current key. "Divers" became "Voiture".
-  const CATEGORY_ALIASES = { divers: 'voiture', 'fatima zaahra': 'fatima', 'fatima zahra': 'fatima', weldi: 'weldi', benti: 'benti', mrati: 'mrati' };
-  const NOTE_SUGGESTIONS = ['T9adiya', 'Mazout', 'Dwa', 'Lma w dow', 'Transport'];
+  const CATEGORY_ALIASES = { divers: 'voiture', 'fatima zaahra': 'fatima', 'fatima zahra': 'fatima', weldi: 'weldi', benti: 'benti', mrati: 'ana' }; // old Mrati entries now count under Ana
+
+  // Income (Madakhil) entries have no category: just amount, title/note and date.
+  // Older entries may still carry a "source" (Mbi3a, Salaire…); it becomes their title if they have none.
+  const OLD_SOURCES = { mbi3a: 'Mbi3a', salaire: 'Salaire', client: 'Client', autre: 'Autre' };
+  const INC = { icon: '💰', color: 'var(--accent)' };
+
+  const NOTE_SUGGESTIONS = {
+    expense: ['T9adiya', 'Mazout', 'Dwa', 'Lma w dow', 'Transport'],
+    income: [],
+  };
+
+  // Storage names are kept from the old "Masrof Dar" version so existing data is never lost.
   const DB_NAME = 'masrof-dar';
-  const DB_STORE = 'expenses';
+  const DB_STORE = 'expenses';           // holds both expenses and income (kind: 'income')
   const LS_DATA = 'masrof-dar:expenses';
   const LS_PREFS = 'masrof-dar:prefs';
+  const DAY_MS = 86400000;
+
   // Periods: 'day' (one day), 'week' (Monday–Sunday), or '1' / '3' / '6' / '12' months.
   const isMonthly = p => p !== 'day' && p !== 'week';
 
@@ -44,15 +57,19 @@
   const round2 = n => Math.round(n * 100) / 100;
   const moneyFmt = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const money = n => moneyFmt.format(n || 0) + ' DH';
+  const signedMoney = n => (n > 0 ? '+' : n < 0 ? '−' : '') + money(Math.abs(n));
   const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const parseISODate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
   const shiftMonth = (ym, delta) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + delta, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const shiftDay = (iso, delta) => { const d = parseISODate(iso); d.setDate(d.getDate() + delta); return toISO(d); };
   const plural = n => `${n} ${n === 1 ? 'masrouf' : 'masarif'}`;
+  const pluralInc = n => `${n} ${n === 1 ? 'dakhla' : 'dakhlat'}`;
   const parseAmount = v => round2(parseFloat(String(v ?? '').replace(',', '.').trim()));
+  const sumOf = list => round2(list.reduce((s, x) => s + x.amount, 0));
+  const fmtWhen = ts => new Date(ts).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   function loadPrefs() { try { return JSON.parse(localStorage.getItem(LS_PREFS)) || {}; } catch { return {}; } }
-  function savePrefs(p) { try { localStorage.setItem(LS_PREFS, JSON.stringify(p)); } catch { /* ignore */ } }
+  function savePrefs() { try { localStorage.setItem(LS_PREFS, JSON.stringify(prefs)); } catch { /* ignore */ } }
 
   // ---------- Storage (IndexedDB → localStorage → memory) ----------
   const Store = {
@@ -127,39 +144,51 @@
     },
 
     _saveLocal() {
-      localStorage.setItem(LS_DATA, JSON.stringify(state.items));
+      localStorage.setItem(LS_DATA, JSON.stringify([...state.items, ...state.income]));
     },
   };
 
   // ---------- State ----------
   const prefs = loadPrefs();
+  if (prefs.backupEvery === undefined) prefs.backupEvery = 7; // reminder on by default
   const state = {
-    items: [],
+    items: [],                  // expenses (Masarif)
+    income: [],                 // income (Madakhil)
+    view: 'exp',                // always open on Masarif
     period: 'day',              // always open on "Aujourd'hui"
     day: todayISO(),            // anchor day for 'day' and 'week'
     month: monthOf(todayISO()), // last month of the window for monthly periods
     filter: 'all',
     editingId: null,
+    formKind: 'expense',
     formCat: 'dar',
   };
 
   // ---------- Elements ----------
   const el = {
     banner: $('#storageBanner'),
+    backupBanner: $('#backupBanner'), backupBannerText: $('#backupBannerText'), backupBannerBtn: $('#backupBannerBtn'),
+    backupDot: $('#backupDot'),
+    viewTabs: $('#viewTabs'),
     monthText: $('#monthText'), monthInput: $('#monthInput'),
     prev: $('#prevMonth'), next: $('#nextMonth'),
     total: $('#monthTotal'), count: $('#monthCount'), totalLabel: $('#totalLabel'),
+    balExp: $('#balExp'), balInc: $('#balInc'), balNet: $('#balNet'),
     periodTabs: $('#periodTabs'),
     catTotals: $('#catTotals'), chips: $('#filterChips'), list: $('#list'),
     addBtn: $('#addBtn'), themeBtn: $('#themeBtn'), backupBtn: $('#backupBtn'),
     dlg: $('#expenseDialog'), form: $('#expenseForm'), formTitle: $('#formTitle'),
     amount: $('#amountInput'), amountErr: $('#amountError'),
-    catPicker: $('#catPicker'), note: $('#noteInput'), noteChips: $('#noteChips'), noteList: $('#noteSuggestions'),
+    catLegend: $('#catLegend'), catPicker: $('#catPicker'),
+    note: $('#noteInput'), noteLabel: $('#noteLabel'), noteChips: $('#noteChips'), noteList: $('#noteSuggestions'),
     mazoutField: $('#mazoutField'), mazout: $('#mazoutInput'), mazoutAll: $('#mazoutAll'), mazoutErr: $('#mazoutError'),
     date: $('#dateInput'), time: $('#timeInput'),
     delBtn: $('#deleteBtn'),
     backupDlg: $('#backupDialog'), backupStats: $('#backupStats'),
-    csvBtn: $('#csvBtn'), jsonBtn: $('#jsonBtn'), restore: $('#restoreInput'),
+    gmailBtn: $('#gmailBtn'), jsonBtn: $('#jsonBtn'), restore: $('#restoreInput'),
+    csvBtn: $('#csvBtn'), csvIncBtn: $('#csvIncBtn'),
+    everySel: $('#everySel'), lastBackupText: $('#lastBackupText'),
+    hookUrl: $('#hookUrl'), hookToken: $('#hookToken'), hookAfter: $('#hookAfter'), hookTest: $('#hookTest'), hookStatus: $('#hookStatus'),
     toast: $('#toast'), toastText: $('#toastText'), toastAction: $('#toastAction'),
   };
 
@@ -179,7 +208,6 @@
     const ym = monthOf(iso);
     return ym >= periodStart() && ym <= state.month;
   }
-  const periodItems = () => state.items.filter(x => inPeriod(x.date));
 
   // Move the view so a given date is visible (used after save/restore).
   function showDate(iso) {
@@ -188,12 +216,11 @@
     state.month = monthOf(iso);
   }
 
-  function totalLabel() {
+  function periodName() {
     const today = todayISO();
-    if (state.period === 'day') return state.day === today ? 'Total · Aujourd’hui' : 'Total du jour';
-    if (state.period === 'week') return today >= weekStart() && today <= weekEnd()
-      ? 'Total · Cette semaine (lundi → dimanche)' : 'Total de la semaine (lundi → dimanche)';
-    return { 1: 'Majmou3 dyal chhar · Total du mois', 3: 'Majmou3 dyal 3 chhour · Total 3 mois', 6: 'Majmou3 dyal 6 chhour · Total 6 mois', 12: 'Majmou3 dyal l3am · Total 12 mois' }[state.period];
+    if (state.period === 'day') return state.day === today ? 'Aujourd’hui' : 'ce jour';
+    if (state.period === 'week') return today >= weekStart() && today <= weekEnd() ? 'Cette semaine' : 'Semaine';
+    return { 1: 'Chhar', 3: '3 mois', 6: '6 mois', 12: '12 mois' }[state.period];
   }
 
   function periodText() {
@@ -216,7 +243,7 @@
     return `${s} – ${end.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })}`;
   }
 
-  // Categories to show: all active ones + any retired one still used by a record.
+  // Expense categories to show: all active ones + any retired one still used by a record.
   function visibleCats() {
     const used = new Set(state.items.map(x => x.category));
     return [...CATEGORIES, ...LEGACY.filter(c => used.has(c.key))];
@@ -224,6 +251,11 @@
 
   // ---------- Render ----------
   function render() {
+    const isInc = state.view === 'inc';
+    document.body.classList.toggle('view-inc', isInc);
+    el.viewTabs.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.view === state.view)));
+    el.addBtn.setAttribute('aria-label', isInc ? 'Zid dakhel / Ajouter un revenu' : 'Zid masrouf / Ajouter');
+
     if (state.filter !== 'all' && !visibleCats().some(c => c.key === state.filter)) state.filter = 'all';
 
     el.monthText.textContent = periodText();
@@ -231,33 +263,50 @@
     else { el.monthInput.type = 'date'; el.monthInput.value = state.day; }
     el.periodTabs.querySelectorAll('[data-period]').forEach(b =>
       b.setAttribute('aria-checked', String(b.dataset.period === state.period)));
-    el.totalLabel.textContent = totalLabel();
 
-    const items = periodItems();
-    const total = round2(items.reduce((s, x) => s + x.amount, 0));
+    // Totals for both sides, so the balance strip is always right.
+    const expItems = state.items.filter(x => inPeriod(x.date));
+    const incItems = state.income.filter(x => inPeriod(x.date));
+    const expTotal = sumOf(expItems), incTotal = sumOf(incItems);
+    const net = round2(incTotal - expTotal);
+    el.balExp.textContent = money(expTotal);
+    el.balInc.textContent = money(incTotal);
+    el.balNet.textContent = signedMoney(net);
+    el.balNet.className = net > 0 ? 'pos' : net < 0 ? 'neg' : '';
+
+    const items = isInc ? incItems : expItems;
+    const total = isInc ? incTotal : expTotal;
+    const pl = isInc ? pluralInc : plural;
+    el.totalLabel.textContent = `${isInc ? 'Madakhil' : 'Masarif'} · ${periodName()}`;
     el.total.textContent = money(total);
     el.count.textContent =
-      state.period === 'week' ? `${plural(items.length)} · moyenne ${money(round2(total / 7))} / jour`
-      : isMonthly(state.period) && state.period !== '1' ? `${plural(items.length)} · moyenne ${money(round2(total / Number(state.period)))} / mois`
-      : plural(items.length);
+      state.period === 'week' ? `${pl(items.length)} · moyenne ${money(round2(total / 7))} / jour`
+      : isMonthly(state.period) && state.period !== '1' ? `${pl(items.length)} · moyenne ${money(round2(total / Number(state.period)))} / mois`
+      : pl(items.length);
 
-    // Per-category cards: every entry of the period is added to its person/category.
-    const cats = visibleCats();
-    const sums = Object.fromEntries(cats.map(c => [c.key, 0]));
-    const counts = Object.fromEntries(cats.map(c => [c.key, 0]));
+    // Per-category / per-source cards: every entry of the period is added to its group.
+    // Madakhil has no categories: hide the cards and filters there.
+    el.catTotals.hidden = isInc;
+    el.chips.parentElement.hidden = isInc;
+    const defs = isInc ? [] : visibleCats();
+    const keyOf = x => x.category;
+    const filter = isInc ? 'all' : state.filter;
+    const sums = Object.fromEntries(defs.map(c => [c.key, 0]));
+    const counts = Object.fromEntries(defs.map(c => [c.key, 0]));
     let mazoutSum = 0;
     items.forEach(x => {
-      sums[x.category] = (sums[x.category] || 0) + x.amount;
-      counts[x.category] = (counts[x.category] || 0) + 1;
-      if (x.category === 'voiture') mazoutSum += x.mazout || 0;
+      const k = keyOf(x);
+      sums[k] = (sums[k] || 0) + x.amount;
+      counts[k] = (counts[k] || 0) + 1;
+      if (!isInc && x.category === 'voiture') mazoutSum += x.mazout || 0;
     });
-    el.catTotals.innerHTML = cats.map(c => {
+    el.catTotals.innerHTML = defs.map(c => {
       const pct = total > 0 ? Math.round((sums[c.key] / total) * 100) : 0;
-      const sub = c.key === 'voiture'
+      const sub = !isInc && c.key === 'voiture'
         ? `<span class="cat-sub">⛽ Mazout: <b>${money(round2(mazoutSum))}</b> · Akhrin: ${money(round2(sums.voiture - mazoutSum))}</span>`
         : '';
-      const count = counts[c.key] ? `${plural(counts[c.key])} · ${pct}%` : '—';
-      return `<button type="button" class="cat-card" data-cat="${c.key}" style="--cat:${c.color}" aria-pressed="${state.filter === c.key}">
+      const count = counts[c.key] ? `${pl(counts[c.key])} · ${pct}%` : '—';
+      return `<button type="button" class="cat-card" data-cat="${c.key}" style="--cat:${c.color}" aria-pressed="${filter === c.key}">
         <span class="cat-name"><span class="dot"></span>${esc(c.label)}</span>
         <span class="cat-sum">${money(round2(sums[c.key]))}</span>
         <span class="cat-count">${count}</span>${sub}
@@ -267,22 +316,27 @@
 
     // Filter chips
     const chip = (key, label, color) =>
-      `<button type="button" class="chip" role="radio" data-filter="${key}" aria-checked="${state.filter === key}" ${color ? `style="--cat:${color}"` : ''}>
+      `<button type="button" class="chip" role="radio" data-filter="${key}" aria-checked="${filter === key}" ${color ? `style="--cat:${color}"` : ''}>
         ${color ? '<span class="dot"></span>' : ''}${esc(label)}</button>`;
-    el.chips.innerHTML = chip('all', 'Kolchi · Tout') + cats.map(c => chip(c.key, c.label, c.color)).join('');
+    el.chips.innerHTML = chip('all', 'Kolchi · Tout') + defs.map(c => chip(c.key, c.label, c.color)).join('');
+
+    updateBackupBanner();
 
     // List
-    const shown = items.filter(x => state.filter === 'all' || x.category === state.filter).sort(byNewest);
+    const all = isInc ? state.income : state.items;
+    const shown = items.filter(x => filter === 'all' || keyOf(x) === filter).sort(byNewest);
     if (!shown.length) {
       let msg;
-      if (state.items.length === 0) msg = ['Ma kayn 7ta masrouf', 'Brek 3la <b>+</b> bach tzid l-masrouf l-lowel.'];
-      else if (items.length) msg = ['Ma kayn walo f had l-catégorie', 'Aucune dépense pour ce filtre.'];
+      if (all.length === 0) msg = isInc
+        ? ['Ma kayn 7ta dakhel', 'Brek 3la <b>+</b> bach tzid l-madakhil (flos li dkhlou).']
+        : ['Ma kayn 7ta masrouf', 'Brek 3la <b>+</b> bach tzid l-masrouf l-lowel.'];
+      else if (items.length) msg = ['Ma kayn walo f had l-filtre', 'Rien pour ce filtre.'];
       else if (state.period === 'day') msg = state.day === todayISO()
-        ? ['Ma kayn 7ta masrouf aujourd’hui', 'Aucune dépense aujourd’hui. Brek 3la <b>+</b> bach tzid.']
-        : ['Ma kayn walo f had nhar', 'Aucune dépense ce jour-là.'];
-      else if (state.period === 'week') msg = ['Ma kayn walo f had simana', 'Aucune dépense cette semaine.'];
-      else if (state.period === '1') msg = ['Ma kayn walo f had chhar', 'Aucune dépense ce mois-ci.'];
-      else msg = ['Ma kayn walo f had l-période', 'Aucune dépense sur cette période.'];
+        ? [isInc ? 'Ma kayn 7ta dakhel aujourd’hui' : 'Ma kayn 7ta masrouf aujourd’hui', 'Brek 3la <b>+</b> bach tzid.']
+        : ['Ma kayn walo f had nhar', 'Rien ce jour-là.'];
+      else if (state.period === 'week') msg = ['Ma kayn walo f had simana', 'Rien cette semaine.'];
+      else if (state.period === '1') msg = ['Ma kayn walo f had chhar', 'Rien ce mois-ci.'];
+      else msg = ['Ma kayn walo f had l-période', 'Rien sur cette période.'];
       el.list.innerHTML = `<div class="empty">
         <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path d="M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
         <strong>${msg[0]}</strong><span>${msg[1]}</span></div>`;
@@ -300,47 +354,67 @@
       const label = g.date === today ? 'Aujourd’hui'
         : g.date === yesterday ? 'Hier'
         : parseISODate(g.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-      const sum = round2(g.items.reduce((s, x) => s + x.amount, 0));
+      const sum = sumOf(g.items);
       return `<div class="day">
-        <div class="day-head"><span>${esc(label)}</span><span>${money(sum)}</span></div>
+        <div class="day-head"><span>${esc(label)}</span><span>${isInc ? '+ ' : ''}${money(sum)}</span></div>
         <div class="day-items">${g.items.map(itemHTML).join('')}</div>
       </div>`;
     }).join('');
   }
 
   function itemHTML(x) {
-    const c = CAT[x.category] || CAT.autre;
-    const meta = [x.note ? esc(x.note) : '', x.mazout ? `⛽ ${money(x.mazout)}` : '', esc(x.time || '')].filter(Boolean).join(' · ');
-    return `<button type="button" class="item" data-id="${esc(x.id)}" style="--cat:${c.color}">
+    const isInc = x.kind === 'income';
+    const c = isInc ? { ...INC, label: x.note || 'Dakhel' } : (CAT[x.category] || CAT.autre);
+    const meta = [!isInc && x.note ? esc(x.note) : '', x.mazout ? `⛽ ${money(x.mazout)}` : '', esc(x.time || '')].filter(Boolean).join(' · ');
+    return `<button type="button" class="item" data-id="${esc(x.id)}" data-kind="${isInc ? 'income' : 'expense'}" style="--cat:${c.color}">
       <span class="item-icon" aria-hidden="true">${c.icon}</span>
       <span class="item-main">
         <span class="item-title">${esc(c.label)}</span>
         <span class="item-note">${meta}</span>
       </span>
-      <span class="item-amount">${money(x.amount)}</span>
+      <span class="item-amount${isInc ? ' inc' : ''}">${isInc ? '+ ' : ''}${money(x.amount)}</span>
     </button>`;
   }
 
-  // ---------- Form ----------
+  // ---------- Form (expense or income) ----------
+  const listOf = kind => kind === 'income' ? state.income : state.items;
+
   function renderCatPicker() {
-    const opts = [...CATEGORIES];
-    if (CAT[state.formCat] && CAT[state.formCat].legacy) opts.push(CAT[state.formCat]); // editing an old record
+    const isInc = state.formKind === 'income';
+    el.catPicker.parentElement.hidden = isInc; // no category for income
+    const opts = isInc ? [] : [...CATEGORIES];
+    if (!isInc && CAT[state.formCat] && CAT[state.formCat].legacy) opts.push(CAT[state.formCat]); // editing an old record
     el.catPicker.innerHTML = opts.map(c =>
       `<button type="button" class="cat-opt" role="radio" data-cat="${c.key}" style="--cat:${c.color}" aria-checked="${state.formCat === c.key}">
         <span class="cat-ico" aria-hidden="true">${c.icon}</span>${esc(c.label)}</button>`).join('');
     syncMazoutField();
   }
 
+  function renderNoteChips() {
+    const list = NOTE_SUGGESTIONS[state.formKind];
+    el.noteChips.hidden = !list.length;
+    el.noteChips.innerHTML = list.map(n => `<button type="button" data-note="${esc(n)}">${esc(n)}</button>`).join('');
+    el.noteList.innerHTML = list.map(n => `<option value="${esc(n)}"></option>`).join('');
+  }
+
   function syncMazoutField() {
-    el.mazoutField.hidden = state.formCat !== 'voiture';
+    el.mazoutField.hidden = !(state.formKind === 'expense' && state.formCat === 'voiture');
     el.mazoutErr.hidden = true;
   }
 
-  function openForm(record) {
+  function openForm(record, kind) {
+    const isInc = (record ? record.kind : kind) === 'income';
+    state.formKind = isInc ? 'income' : 'expense';
     state.editingId = record ? record.id : null;
-    state.formCat = record ? record.category
+    if (isInc) state.formCat = null;
+    else state.formCat = record ? record.category
       : (state.filter !== 'all' && !CAT[state.filter].legacy ? state.filter : 'dar');
-    el.formTitle.textContent = record ? 'Bdel masrouf · Modifier' : 'Zid masrouf · Ajouter';
+    el.formTitle.textContent = isInc
+      ? (record ? 'Bdel dakhel · Modifier' : 'Zid dakhel · Revenu')
+      : (record ? 'Bdel masrouf · Modifier' : 'Zid masrouf · Ajouter');
+    el.catLegend.textContent = isInc ? 'Masdar / Source' : 'Catégorie / Chkoun';
+    el.noteLabel.innerHTML = isInc ? 'Titre / Note <small>(ex: chnou had l-flos)</small>' : 'Note <small>(ikhtiyari / optionnel)</small>';
+    el.note.placeholder = isInc ? 'ex: Khlas dyal l-khedma' : 'ex: T9adiya';
     el.amount.value = record ? record.amount : '';
     el.mazout.value = record && record.mazout ? record.mazout : '';
     el.note.value = record ? record.note || '' : '';
@@ -353,6 +427,7 @@
     el.delBtn.hidden = !record;
     el.amountErr.hidden = true;
     renderCatPicker();
+    renderNoteChips();
     el.dlg.showModal();
     // Focus synchronously inside the tap handler so Android opens the keyboard.
     el.amount.focus();
@@ -360,6 +435,7 @@
   }
 
   async function saveForm() {
+    const isInc = state.formKind === 'income';
     const amount = parseAmount(el.amount.value);
     if (!isFinite(amount) || amount <= 0) {
       el.amountErr.hidden = false;
@@ -367,7 +443,7 @@
       return;
     }
     let mazout = 0;
-    if (state.formCat === 'voiture' && String(el.mazout.value).trim() !== '') {
+    if (!isInc && state.formCat === 'voiture' && String(el.mazout.value).trim() !== '') {
       mazout = parseAmount(el.mazout.value);
       if (!isFinite(mazout) || mazout < 0 || mazout > amount) {
         el.mazoutErr.hidden = false;
@@ -377,20 +453,22 @@
     }
     const date = /^\d{4}-\d{2}-\d{2}$/.test(el.date.value) ? el.date.value : todayISO();
     const now = Date.now();
-    const existing = state.editingId && state.items.find(x => x.id === state.editingId);
-    const record = {
+    const list = listOf(state.formKind);
+    const existing = state.editingId && list.find(x => x.id === state.editingId);
+    const base = {
       id: existing ? existing.id : uid(),
       date,
       time: el.time.value || (existing && existing.time) || nowTime(),
-      category: state.formCat,
       amount,
-      mazout,
       note: el.note.value.trim().slice(0, 80),
       createdAt: existing ? existing.createdAt : now,
       updatedAt: now,
     };
+    const record = isInc
+      ? { ...base, kind: 'income' }
+      : { ...base, kind: 'expense', category: state.formCat, mazout };
 
-    if (existing) Object.assign(existing, record); else state.items.push(record);
+    if (existing) Object.assign(existing, record); else list.push(record);
     try {
       await Store.put(record);
     } catch (e) {
@@ -398,20 +476,24 @@
     }
     showDate(date);
     el.dlg.close();
+    markChanged();
     render();
-    toast(existing ? 'Tbdel ✓' : `Tzad ${money(amount)} ✓`);
+    toast(existing ? 'Tbdel ✓' : isInc ? `Dkhel ${money(amount)} ✓` : `Tzad ${money(amount)} ✓`);
   }
 
   async function deleteCurrent() {
-    const idx = state.items.findIndex(x => x.id === state.editingId);
+    const list = listOf(state.formKind);
+    const idx = list.findIndex(x => x.id === state.editingId);
     if (idx < 0) return;
-    const [removed] = state.items.splice(idx, 1);
+    const [removed] = list.splice(idx, 1);
     el.dlg.close();
     render();
     try { await Store.remove(removed.id); } catch (e) { showBanner('Erreur de suppression: ' + e.message); }
+    markChanged();
     toast('Tmse7 · Supprimé', 'Rja3 · Annuler', async () => {
-      state.items.push(removed);
+      listOf(removed.kind).push(removed);
       try { await Store.put(removed); } catch (e) { showBanner('Erreur: ' + e.message); }
+      markChanged();
       render();
     });
   }
@@ -421,11 +503,11 @@
     const s = String(v ?? '');
     return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
+  const chrono = list => [...list].sort((a, b) => -byNewest(a, b));
 
   function buildCSV() {
-    const rows = [...state.items].sort((a, b) => -byNewest(a, b)); // chronological
     const lines = ['Date,Time,Category,Amount_DH,Mazout_DH,Note'];
-    rows.forEach(x => lines.push([
+    chrono(state.items).forEach(x => lines.push([
       x.date, x.time || '', (CAT[x.category] || CAT.autre).label, x.amount.toFixed(2),
       x.category === 'voiture' ? (x.mazout || 0).toFixed(2) : '', x.note || '',
     ].map(csvCell).join(',')));
@@ -433,11 +515,35 @@
     return '﻿' + lines.join('\r\n') + '\r\n';
   }
 
+  function buildIncomeCSV() {
+    const lines = ['Date,Time,Titre_Note,Amount_DH'];
+    chrono(state.income).forEach(x => lines.push([
+      x.date, x.time || '', x.note || '', x.amount.toFixed(2),
+    ].map(csvCell).join(',')));
+    return '﻿' + lines.join('\r\n') + '\r\n';
+  }
+
+  function backupPayload() {
+    return {
+      app: APP, version: 3, exportedAt: new Date().toISOString(), currency: 'MAD',
+      count: { expenses: state.items.length, income: state.income.length },
+      expenses: [...state.items].sort(byNewest),
+      income: [...state.income].sort(byNewest),
+    };
+  }
+
+  function download(content, filename, mime) {
+    const url = URL.createObjectURL(new Blob([content], { type: mime }));
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
   async function shareOrDownload(content, filename, mime, title) {
-    const blob = new Blob([content], { type: mime });
     if (navigator.share && navigator.canShare && typeof File === 'function') {
       try {
-        const file = new File([blob], filename, { type: mime });
+        const file = new File([content], filename, { type: mime });
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], title, text: title });
           return 'shared';
@@ -447,33 +553,56 @@
         console.warn('Partage impossible, téléchargement à la place:', e);
       }
     }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = filename; a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    download(content, filename, mime);
     return 'downloaded';
   }
 
   const stamp = () => { const d = new Date(); return `${todayISO()}_${pad(d.getHours())}${pad(d.getMinutes())}`; };
+  const hasData = () => state.items.length + state.income.length > 0;
 
-  async function exportCSV() {
-    if (!state.items.length) return toast('Ma kayn walo bach n-exporter');
-    const r = await shareOrDownload(buildCSV(), `masrof-dar_${stamp()}.csv`, 'text/csv', 'Masrof Dar — dépenses (CSV)');
+  async function exportCSV(kind) {
+    const list = kind === 'income' ? state.income : state.items;
+    if (!list.length) return toast('Ma kayn walo bach n-exporter');
+    const name = kind === 'income' ? 'madakhil' : 'masarif';
+    const csv = kind === 'income' ? buildIncomeCSV() : buildCSV();
+    const r = await shareOrDownload(csv, `${APP}_${name}_${stamp()}.csv`, 'text/csv', `${APP_NAME} — ${name} (CSV)`);
     if (r === 'downloaded') toast('CSV tsauvegarda f Téléchargements ✓');
   }
 
   async function exportJSON() {
-    if (!state.items.length) return toast('Ma kayn walo bach n-sauvegardi');
-    const payload = {
-      app: 'masrof-dar', version: 2, exportedAt: new Date().toISOString(),
-      currency: 'MAD', count: state.items.length,
-      expenses: [...state.items].sort(byNewest),
-    };
-    // JSON files usually can't go through the Android share sheet, so this downloads;
-    // send the file to Gmail/Drive from the Downloads app.
-    const r = await shareOrDownload(JSON.stringify(payload, null, 2), `masrof-dar_backup_${stamp()}.json`, 'application/json', 'Masrof Dar — sauvegarde');
-    if (r === 'downloaded') toast('Backup tsauvegarda f Téléchargements ✓');
+    if (!hasData()) return toast('Ma kayn walo bach n-sauvegardi');
+    download(JSON.stringify(backupPayload(), null, 2), `${APP}_backup_${stamp()}.json`, 'application/json');
+    markBackedUp('json');
+    toast('Backup tsauvegarda f Téléchargements ✓');
+  }
+
+  // One tap: open the Android share sheet with the backup attached (pick Gmail).
+  // Chrome on Android won't share .json files, so the same JSON is offered as .json.txt;
+  // "Restaurer JSON" accepts both.
+  async function sendToGmail() {
+    if (!hasData()) return toast('Ma kayn walo bach n-sauvegardi');
+    const json = JSON.stringify(backupPayload(), null, 2);
+    const name = `${APP}_backup_${stamp()}`;
+    const subject = `${APP_NAME} · sauvegarde ${todayISO()}`;
+    if (navigator.share && navigator.canShare && typeof File === 'function') {
+      for (const [fname, mime] of [[`${name}.json`, 'application/json'], [`${name}.json.txt`, 'text/plain']]) {
+        const file = new File([json], fname, { type: mime });
+        if (!navigator.canShare({ files: [file] })) continue;
+        try {
+          await navigator.share({ files: [file], title: subject, text: subject });
+          markBackedUp('gmail');
+          toast('Sauvegarde tsiftat ✓');
+        } catch (e) {
+          if (!e || e.name !== 'AbortError') toast('Partage impossible: ' + (e && e.message ? e.message : ''));
+        }
+        return;
+      }
+    }
+    // No file sharing here (e.g. desktop): download it, then open an email draft to attach it.
+    download(json, `${name}.json`, 'application/json');
+    markBackedUp('json');
+    const body = `Zid l-fichier ${name}.json (f Téléchargements) b7al pièce jointe.`;
+    window.open(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank');
   }
 
   // Key or label (any case) → category key. Unknown values go to the "Autre (ancien)" bucket.
@@ -483,56 +612,187 @@
   ]);
   const toCategoryKey = raw => LABEL_TO_KEY[String(raw ?? '').toLowerCase().trim()] || 'autre';
 
-  // Validates and upgrades any stored/imported record (old versions included).
-  function normalizeRecord(r) {
-    if (!r || typeof r !== 'object') return null;
+  function baseFields(r) {
     const amount = parseAmount(r.amount ?? r.Amount_DH);
     const date = String(r.date ?? r.Date ?? '');
     if (!isFinite(amount) || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-    const category = toCategoryKey(r.category ?? r.Category);
-    let mazout = category === 'voiture' ? parseAmount(r.mazout ?? r.Mazout_DH) : 0;
-    if (!isFinite(mazout) || mazout < 0) mazout = 0;
     const time = String(r.time ?? r.Time ?? '');
     return {
       id: typeof r.id === 'string' && r.id ? r.id : uid(),
       date,
       time: /^\d{2}:\d{2}/.test(time) ? time.slice(0, 5) : '',
-      category,
       amount,
-      mazout: Math.min(mazout, amount),
       note: String(r.note ?? r.Note ?? '').slice(0, 80),
       createdAt: Number(r.createdAt) || Date.now(),
       updatedAt: Number(r.updatedAt) || Date.now(),
     };
   }
 
+  // Validates and upgrades any stored/imported expense (old versions included).
+  function normalizeRecord(r) {
+    if (!r || typeof r !== 'object') return null;
+    const b = baseFields(r);
+    if (!b) return null;
+    const category = toCategoryKey(r.category ?? r.Category);
+    let mazout = category === 'voiture' ? parseAmount(r.mazout ?? r.Mazout_DH) : 0;
+    if (!isFinite(mazout) || mazout < 0) mazout = 0;
+    return { ...b, kind: 'expense', category, mazout: Math.min(mazout, b.amount) };
+  }
+
+  function normalizeIncome(r) {
+    if (!r || typeof r !== 'object') return null;
+    const b = baseFields(r);
+    if (!b) return null;
+    const oldSource = String(r.source ?? r.Source ?? '').trim();
+    const note = b.note || OLD_SOURCES[oldSource.toLowerCase()] || oldSource.slice(0, 80);
+    return { ...b, kind: 'income', note };
+  }
+
+  const normalizeAny = r => (r && r.kind === 'income') ? normalizeIncome(r) : normalizeRecord(r);
+
   async function restoreJSON(file) {
     let data;
     try { data = JSON.parse(await file.text()); }
     catch { return toast('Had l-fichier machi JSON sa7i7'); }
-    const list = Array.isArray(data) ? data : Array.isArray(data && data.expenses) ? data.expenses : null;
-    if (!list) return toast('Ma l9itch les dépenses f had l-fichier');
+    let rawExp = [], rawInc = [];
+    if (Array.isArray(data)) rawExp = data;
+    else if (data && (Array.isArray(data.expenses) || Array.isArray(data.income))) {
+      rawExp = Array.isArray(data.expenses) ? data.expenses : [];
+      rawInc = Array.isArray(data.income) ? data.income : [];
+    } else return toast('Ma l9itch les données f had l-fichier');
 
-    const records = list.map(normalizeRecord).filter(Boolean);
-    const skipped = list.length - records.length;
-    if (!records.length) return toast('Ma kayn 7ta dépense valide');
-    if (!confirm(`Restaurer ${records.length} dépense(s)${skipped ? ` (${skipped} ignorée(s))` : ''} ?\nLi 3ndhom nafs l-ID ghadi ytbedlo.`)) return;
+    const records = [...rawExp.map(normalizeAny), ...rawInc.map(normalizeIncome)].filter(Boolean);
+    const skipped = rawExp.length + rawInc.length - records.length;
+    if (!records.length) return toast('Ma kayn 7ta ligne valide');
+    const nInc = records.filter(r => r.kind === 'income').length;
+    if (!confirm(`Restaurer ${records.length - nInc} masarif + ${nInc} madakhil${skipped ? ` (${skipped} ignorée(s))` : ''} ?\nLi 3ndhom nafs l-ID ghadi ytbedlo.`)) return;
 
-    const map = new Map(state.items.map(x => [x.id, x]));
-    records.forEach(r => map.set(r.id, r));
-    state.items = [...map.values()];
+    const merge = (list, kind) => {
+      const map = new Map(list.map(x => [x.id, x]));
+      records.filter(r => r.kind === kind).forEach(r => map.set(r.id, r));
+      return [...map.values()];
+    };
+    state.items = merge(state.items, 'expense');
+    state.income = merge(state.income, 'income');
     try { await Store.putMany(records); }
     catch (e) { return showBanner('Erreur de restauration: ' + e.message); }
     const newest = records.slice().sort(byNewest)[0];
     if (newest) showDate(newest.date);
+    markChanged();
     render(); updateBackupStats();
     toast(`Trestauraw ${records.length} ✓`);
   }
 
+  // ---------- Backup reminder & auto-backup ----------
+  let sending = false;
+  let autoTimer;
+
+  const hookReady = () => /^https:\/\/script\.google(usercontent)?\.com\//.test(prefs.hookUrl || '') && !!prefs.hookToken;
+  const daysSince = ts => Math.floor((Date.now() - ts) / DAY_MS);
+
+  function markChanged() {
+    prefs.changes = (prefs.changes || 0) + 1;
+    savePrefs();
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => autoBackup('change'), 5000);
+  }
+
+  function markBackedUp(how) {
+    prefs.lastBackupAt = Date.now();
+    prefs.lastBackupHow = how;
+    prefs.changes = 0;
+    prefs.pending = false;
+    savePrefs();
+    updateBackupBanner();
+    updateBackupStats();
+  }
+
+  // A backup is due when there is something new and the chosen delay (or change count) is reached.
+  function isDue() {
+    if (!hasData()) return false;
+    if (prefs.lastBackupAt && !prefs.changes) return false; // nothing new since the last backup
+    const every = Number(prefs.backupEvery || 0);
+    const byTime = every > 0 && (!prefs.lastBackupAt || Date.now() - prefs.lastBackupAt >= every * DAY_MS);
+    const after = Number(prefs.hookAfter || 0);
+    const byChanges = hookReady() && after > 0 && (prefs.changes || 0) >= after;
+    return byTime || byChanges;
+  }
+
+  function updateBackupBanner() {
+    const due = isDue();
+    el.backupDot.hidden = !due;
+    // With a working webhook the app sends by itself; only nag when it can't.
+    const hookFailing = prefs.hookStatus && !prefs.hookStatus.ok;
+    const show = due && (!hookReady() || prefs.pending || hookFailing);
+    el.backupBanner.hidden = !show;
+    if (!show) return;
+    if (hookReady() && !navigator.onLine) {
+      el.backupBannerText.textContent = '⏳ Sauvegarde auto en attente — ghadi tsift mlli yrja3 internet.';
+    } else if (prefs.lastBackupAt) {
+      const d = daysSince(prefs.lastBackupAt);
+      el.backupBannerText.textContent = `⚠ Akher sauvegarde: ${d === 0 ? 'lyoum' : d === 1 ? 'hier' : `${d} jours`}. Sift wa7da jdida.`;
+    } else {
+      el.backupBannerText.textContent = '⚠ Mazal ma dertich sauvegarde.';
+    }
+  }
+
   function updateBackupStats() {
-    const total = round2(state.items.reduce((s, x) => s + x.amount, 0));
     const mode = { idb: 'IndexedDB', local: 'localStorage', memory: 'mémoire (temporaire!)' }[Store.mode];
-    el.backupStats.textContent = `${plural(state.items.length)} · ${money(total)} au total · stockage: ${mode}`;
+    el.backupStats.textContent = `${plural(state.items.length)} · ${pluralInc(state.income.length)} · stockage: ${mode}`;
+    const how = { json: 'téléchargée', gmail: 'partagée (Gmail)', auto: 'auto (Apps Script)' }[prefs.lastBackupHow] || '';
+    el.lastBackupText.textContent = prefs.lastBackupAt
+      ? `Dernière sauvegarde: ${fmtWhen(prefs.lastBackupAt)} ${how ? '· ' + how : ''}${prefs.changes ? ` · ${prefs.changes} changement(s) depuis` : ''}`
+      : 'Aucune sauvegarde pour l’instant.';
+    el.everySel.value = String(prefs.backupEvery || 0);
+    el.hookAfter.value = String(prefs.hookAfter || 0);
+    if (document.activeElement !== el.hookUrl) el.hookUrl.value = prefs.hookUrl || '';
+    if (document.activeElement !== el.hookToken) el.hookToken.value = prefs.hookToken || '';
+    let st;
+    if (!prefs.hookUrl && !prefs.hookToken) st = 'Non configuré.';
+    else if (!hookReady()) st = '⚠ L-URL khass tbda b https://script.google.com/… w l-code secret khasso ykoun.';
+    else if (sending) st = '⏳ Envoi en cours…';
+    else if (!prefs.hookStatus) st = 'Configuré. Brek 3la « Tester » bach tjarrab.';
+    else st = `${prefs.hookStatus.ok ? '✓' : '✗'} ${fmtWhen(prefs.hookStatus.at)} — ${prefs.hookStatus.msg}`;
+    if (hookReady() && prefs.pending && !sending) st += ' · en attente';
+    el.hookStatus.textContent = st;
+  }
+
+  // Sends the full backup to the user's own Google Apps Script, which emails it to their Gmail.
+  // Runs only while the app is open (on open, when coming back online, a few seconds after changes).
+  async function autoBackup(reason) {
+    if (!hookReady() || sending) return;
+    const manual = reason === 'manual';
+    if (!manual && !isDue()) return;
+    if (manual && !hasData()) return toast('Ma kayn walo bach n-sauvegardi');
+    if (!navigator.onLine) {
+      prefs.pending = true; savePrefs(); updateBackupBanner(); updateBackupStats();
+      if (manual) toast('Ma kaynch internet — ghadi tsift mn b3d');
+      return;
+    }
+    // After a failure, wait 10 minutes before retrying on its own.
+    if (!manual && prefs.hookStatus && !prefs.hookStatus.ok && Date.now() - prefs.hookStatus.at < 10 * 60 * 1000) return;
+
+    sending = true; updateBackupStats();
+    let ok = false, msg = '';
+    try {
+      const body = JSON.stringify({
+        token: prefs.hookToken, app: APP, reason,
+        backup: backupPayload(), csv: buildCSV(), csvIncome: buildIncomeCSV(),
+      });
+      // text/plain keeps this a "simple" request (no CORS preflight), which Apps Script needs.
+      const res = await fetch(prefs.hookUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+      const data = await res.json().catch(() => null);
+      if (data && data.ok) { ok = true; msg = `Email tsift l ${data.to || 'Gmail'}`; }
+      else msg = data && data.error ? `Erreur script: ${data.error}` : `Réponse inattendue (${res.status})`;
+    } catch (e) {
+      msg = 'Ma wselch l Google (internet / URL)';
+    }
+    sending = false;
+    prefs.hookStatus = { ok, msg, at: Date.now() };
+    if (ok) markBackedUp('auto');
+    else { prefs.pending = true; savePrefs(); }
+    updateBackupBanner(); updateBackupStats();
+    if (manual || ok) toast(ok ? 'Sauvegarde auto tsiftat l Gmail ✓' : msg);
   }
 
   // ---------- UI bits ----------
@@ -567,6 +827,12 @@
   }
 
   function bind() {
+    el.viewTabs.addEventListener('click', e => {
+      const b = e.target.closest('[data-view]'); if (!b) return;
+      state.view = b.dataset.view;
+      render();
+    });
+
     el.prev.addEventListener('click', () => step(-1));
     el.next.addEventListener('click', () => step(1));
     el.monthInput.addEventListener('change', () => {
@@ -578,25 +844,25 @@
 
     el.periodTabs.addEventListener('click', e => {
       const b = e.target.closest('[data-period]'); if (!b) return;
-      const p = b.dataset.period;
-      // "Aujourd'hui" and "Semaine" always start from today; month views end at the current month.
+      // Every period starts from today / the current month.
       state.day = todayISO();
       state.month = monthOf(state.day);
-      state.period = p;
+      state.period = b.dataset.period;
       render();
     });
 
     const setFilter = f => { state.filter = f; render(); };
+    const currentFilter = () => state.filter;
     el.chips.addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) setFilter(b.dataset.filter); });
-    el.catTotals.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) setFilter(state.filter === b.dataset.cat ? 'all' : b.dataset.cat); });
+    el.catTotals.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) setFilter(currentFilter() === b.dataset.cat ? 'all' : b.dataset.cat); });
 
     el.list.addEventListener('click', e => {
       const b = e.target.closest('.item'); if (!b) return;
-      const rec = state.items.find(x => x.id === b.dataset.id);
+      const rec = listOf(b.dataset.kind).find(x => x.id === b.dataset.id);
       if (rec) openForm(rec);
     });
 
-    el.addBtn.addEventListener('click', () => openForm(null));
+    el.addBtn.addEventListener('click', () => openForm(null, state.view === 'inc' ? 'income' : 'expense'));
 
     el.catPicker.addEventListener('click', e => {
       const b = e.target.closest('[data-cat]'); if (!b) return;
@@ -612,21 +878,40 @@
     });
     el.mazout.addEventListener('input', () => { el.mazoutErr.hidden = true; });
 
-    el.noteChips.innerHTML = NOTE_SUGGESTIONS.map(n => `<button type="button" data-note="${esc(n)}">${esc(n)}</button>`).join('');
-    el.noteList.innerHTML = NOTE_SUGGESTIONS.map(n => `<option value="${esc(n)}"></option>`).join('');
     el.noteChips.addEventListener('click', e => { const b = e.target.closest('[data-note]'); if (b) el.note.value = b.dataset.note; });
 
     el.amount.addEventListener('input', () => { el.amountErr.hidden = true; });
     el.form.addEventListener('submit', e => { e.preventDefault(); saveForm(); });
     el.delBtn.addEventListener('click', deleteCurrent);
 
+    // Backup sheet
     el.backupBtn.addEventListener('click', () => { updateBackupStats(); el.backupDlg.showModal(); });
-    el.csvBtn.addEventListener('click', exportCSV);
+    el.backupBannerBtn.addEventListener('click', sendToGmail);
+    el.gmailBtn.addEventListener('click', sendToGmail);
     el.jsonBtn.addEventListener('click', exportJSON);
+    el.csvBtn.addEventListener('click', () => exportCSV('expense'));
+    el.csvIncBtn.addEventListener('click', () => exportCSV('income'));
     el.restore.addEventListener('change', async () => {
       const f = el.restore.files && el.restore.files[0];
       el.restore.value = '';
       if (f) await restoreJSON(f);
+    });
+    el.everySel.addEventListener('change', () => { prefs.backupEvery = Number(el.everySel.value); savePrefs(); updateBackupBanner(); updateBackupStats(); });
+    el.hookAfter.addEventListener('change', () => { prefs.hookAfter = Number(el.hookAfter.value); savePrefs(); updateBackupBanner(); });
+    const saveHook = () => {
+      const url = el.hookUrl.value.trim(), token = el.hookToken.value.trim();
+      if (url === (prefs.hookUrl || '') && token === (prefs.hookToken || '')) return;
+      prefs.hookUrl = url;
+      prefs.hookToken = token;
+      prefs.hookStatus = null;
+      savePrefs(); updateBackupStats(); updateBackupBanner();
+    };
+    el.hookUrl.addEventListener('change', saveHook);
+    el.hookToken.addEventListener('change', saveHook);
+    el.hookTest.addEventListener('click', () => {
+      saveHook();
+      if (!hookReady()) return toast('Kmmel l-URL (script.google.com) w l-code secret');
+      autoBackup('manual');
     });
 
     // Close buttons + tap outside to close
@@ -638,12 +923,12 @@
     applyTheme(THEMES[themeIdx]);
     el.themeBtn.addEventListener('click', () => {
       themeIdx = (themeIdx + 1) % THEMES.length;
-      prefs.theme = THEMES[themeIdx]; savePrefs(prefs);
+      prefs.theme = THEMES[themeIdx]; savePrefs();
       applyTheme(prefs.theme);
       toast(el.themeBtn.title);
     });
 
-    // Coming back to the app: if it was on today's view and the date changed, follow today.
+    // Coming back to the app: follow today if the date changed, and try a pending auto-backup.
     let lastToday = todayISO();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
@@ -651,7 +936,10 @@
       if (t !== lastToday && !isMonthly(state.period) && state.day === lastToday) { state.day = t; state.month = monthOf(t); }
       lastToday = t;
       render();
+      autoBackup('open');
     });
+    window.addEventListener('online', () => { updateBackupBanner(); autoBackup('online'); });
+    window.addEventListener('offline', updateBackupBanner);
   }
 
   // ---------- Boot ----------
@@ -659,21 +947,23 @@
     bind();
     await Store.init();
     if (Store.mode === 'local') showBanner('IndexedDB ma khdamach — kansta3mlo localStorage. Dir sauvegarde JSON men w9t l-w9t.');
-    if (Store.mode === 'memory') showBanner('⚠ Stockage bloqué f had l-navigateur: les dépenses ghadi ytmse7o mlli tsedd. Dir sauvegarde JSON!');
+    if (Store.mode === 'memory') showBanner('⚠ Stockage bloqué f had l-navigateur: les données ghadi ytmse7o mlli tsedd. Dir sauvegarde JSON!');
     try {
       const raw = await Store.getAll();
       const migrated = [];
-      state.items = raw.map(r => {
-        const n = normalizeRecord(r);
-        if (n && (n.category !== r.category || (r.mazout ?? 0) !== n.mazout)) migrated.push(n);
-        return n;
-      }).filter(Boolean);
-      // Save upgraded records (e.g. "divers" → "voiture") so the migration happens once.
+      raw.forEach(r => {
+        const n = normalizeAny(r);
+        if (!n) return;
+        if (n.kind === 'income') state.income.push(n); else state.items.push(n);
+        // Save upgraded records once (e.g. "divers" → "voiture", missing kind/mazout fields).
+        if (n.kind !== r.kind || n.category !== r.category || (n.mazout ?? 0) !== (r.mazout ?? 0) || 'source' in r) migrated.push(n);
+      });
       if (migrated.length) await Store.putMany(migrated);
     } catch (e) {
       showBanner('Ma t9ditch n9ra les données: ' + e.message);
     }
     render();
+    setTimeout(() => autoBackup('start'), 2500);
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW:', err));
