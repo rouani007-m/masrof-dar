@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1E1E1E" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F8F9FA" media="(prefers-color-scheme: light)">
+  <meta name="description" content="Masrof Dar — suivi des dépenses de la famille, 100% hors ligne.">
+  <title>Masrof Dar</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
+        </span>
+        <h1>Masrof Dar</h1>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="Changer le thème" title="Thème">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>
+        </button>
+        <button class="icon-btn" id="backupBtn" type="button" aria-label="Sauvegarde / Export" title="Sauvegarde / Export">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3v11m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="banner" id="storageBanner" hidden></div>
+
+    <main>
+      <!-- Month selector -->
+      <section class="month-nav" aria-label="Chhar / Mois">
+        <button class="icon-btn" id="prevMonth" type="button" aria-label="Chhar li fat">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <label class="month-label">
+          <span id="monthText">—</span>
+          <input type="month" id="monthInput" aria-label="Khtar chhar">
+        </label>
+        <button class="icon-btn" id="nextMonth" type="button" aria-label="Chhar jay">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </section>
+
+      <!-- Period -->
+      <div class="period" id="periodTabs" role="radiogroup" aria-label="Période">
+        <button type="button" role="radio" data-period="day" aria-checked="true">Aujourd’hui</button>
+        <button type="button" role="radio" data-period="week">Semaine</button>
+        <button type="button" role="radio" data-period="1">Chhar</button>
+        <button type="button" role="radio" data-period="3">3 mois</button>
+        <button type="button" role="radio" data-period="6">6 mois</button>
+        <button type="button" role="radio" data-period="12">Ans</button>
+      </div>
+
+      <!-- Total -->
+      <section class="total-card">
+        <p class="total-label" id="totalLabel">Majmou3 dyal chhar · Total du mois</p>
+        <p class="total-amount" id="monthTotal">0,00 DH</p>
+        <p class="total-meta" id="monthCount">0 masrouf</p>
+      </section>
+
+      <!-- Per category -->
+      <section class="cats" id="catTotals" aria-label="Total par catégorie"></section>
+
+      <!-- Filter -->
+      <section class="filter" aria-label="Filtrer">
+        <div class="chips" id="filterChips" role="radiogroup" aria-label="Filtrer par catégorie"></div>
+      </section>
+
+      <!-- List -->
+      <section class="list" id="list" aria-live="polite"></section>
+    </main>
+
+    <button class="fab" id="addBtn" type="button" aria-label="Zid masrouf / Ajouter">
+      <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+
+  <!-- Add / Edit sheet -->
+  <dialog class="sheet" id="expenseDialog" aria-labelledby="formTitle">
+    <form id="expenseForm" method="dialog" novalidate>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="formTitle">Zid masrouf</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Sedd / Fermer">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <label class="field">
+        <span class="field-label">Montant (DH)</span>
+        <div class="amount-wrap">
+          <input id="amountInput" name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0,00" required autocomplete="off">
+          <span class="amount-suffix">DH</span>
+        </div>
+        <span class="field-error" id="amountError" hidden>Dkhel chi montant sa7i7 (&gt; 0)</span>
+      </label>
+
+      <fieldset class="field">
+        <legend class="field-label">Catégorie / Chkoun</legend>
+        <div class="cat-picker" id="catPicker" role="radiogroup"></div>
+      </fieldset>
+
+      <div class="field mazout" id="mazoutField" hidden>
+        <label class="field-label" for="mazoutInput">⛽ Mazout (DH) <small>· chhal derti f l-mazout (optionnel)</small></label>
+        <div class="mazout-row">
+          <input id="mazoutInput" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00" autocomplete="off">
+          <button type="button" class="btn btn-secondary" id="mazoutAll">Kolchi mazout</button>
+        </div>
+        <span class="field-error" id="mazoutError" hidden>Mazout khass ykoun bin 0 w l-montant</span>
+      </div>
+
+      <label class="field">
+        <span class="field-label">Note <small>(ikhtiyari / optionnel)</small></span>
+        <input id="noteInput" name="note" type="text" maxlength="80" placeholder="ex: T9adiya" autocomplete="off" list="noteSuggestions">
+        <datalist id="noteSuggestions"></datalist>
+        <div class="note-chips" id="noteChips"></div>
+      </label>
+
+      <div class="row">
+        <label class="field">
+          <span class="field-label">Tarikh / Date</span>
+          <input id="dateInput" name="date" type="date" required>
+        </label>
+        <label class="field field-time">
+          <span class="field-label">Sa3a / Heure</span>
+          <input id="timeInput" name="time" type="time">
+        </label>
+      </div>
+
+      <div class="sheet-actions">
+        <button class="btn btn-danger" type="button" id="deleteBtn" aria-label="Mse7 / Supprimer" hidden>🗑 Mse7</button>
+        <button class="btn btn-primary" type="submit" id="saveBtn">Sjjel · Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Backup sheet -->
+  <dialog class="sheet" id="backupDialog" aria-labelledby="backupTitle">
+    <div class="sheet-inner">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 id="backupTitle">Sauvegarde / Export</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Sedd / Fermer">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p class="hint" id="backupStats">—</p>
+
+      <div class="backup-block">
+        <h3>CSV (Excel / Sheets)</h3>
+        <p class="hint">Date, Time, Category, Amount_DH, Mazout_DH, Note — kolchi, machi ghir had chhar.</p>
+        <button class="btn btn-primary btn-block" type="button" id="csvBtn">Télécharger / Partager CSV</button>
+      </div>
+
+      <div class="backup-block">
+        <h3>Sauvegarde complète (JSON)</h3>
+        <p class="hint">Sift had l-fichier l Gmail wla Drive. Bih t9der tredd kolchi f telephone jdid.</p>
+        <button class="btn btn-secondary btn-block" type="button" id="jsonBtn">Sauvegarde JSON</button>
+        <label class="btn btn-ghost btn-block file-btn">
+          Restaurer JSON
+          <input type="file" id="restoreInput" accept="application/json,.json">
+        </label>
+        <p class="hint small">L-restauration katzid les dépenses mn l-fichier. Li 3ndhom nafs l-ID kaytbedlo. Walo ma kaytmse7.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span id="toastText"></span>
+    <button type="button" id="toastAction" hidden></button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
