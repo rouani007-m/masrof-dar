@@ -8,11 +8,11 @@
 
   // Expense categories (shown in the form, cards and filters).
   const CATEGORIES = [
-    { key: 'dar',      label: 'Dar / T9adiya', icon: '🏠', color: 'var(--c-dar)' },
     { key: 'ana',      label: 'Ana',           icon: 'A',  color: 'var(--c-ana)' },
+    { key: 'dar',      label: 'Dar / T9adiya', icon: '🏠', color: 'var(--c-dar)' },
     { key: 'mohammed', label: 'Mohammed',      icon: 'M',  color: 'var(--c-mohammed)' },
     { key: 'youssef',  label: 'Youssef',       icon: 'Y',  color: 'var(--c-youssef)' },
-    { key: 'fatima',   label: 'Fatima Zaahra', icon: 'F',  color: 'var(--c-fatima)' },
+    { key: 'fatima',   label: 'Fatima Zahrae', icon: 'F',  color: 'var(--c-fatima)' },
     { key: 'hayat',    label: 'Hayat',         icon: 'H',  color: 'var(--c-hayat)' },
     { key: 'voiture',  label: 'Voiture',       icon: '🚗', color: 'var(--c-voiture)' },
   ];
@@ -23,12 +23,20 @@
     { key: 'autre', label: 'Autre (ancien)', icon: '•',  color: 'var(--c-legacy)', legacy: true },
   ];
   const CAT = Object.fromEntries([...CATEGORIES, ...LEGACY].map(c => [c.key, c]));
-  const CATEGORY_ALIASES = { divers: 'voiture', 'fatima zaahra': 'fatima', 'fatima zahra': 'fatima', weldi: 'weldi', benti: 'benti', mrati: 'ana' }; // old Mrati entries now count under Ana
+  const CATEGORY_ALIASES = {
+    divers: 'voiture', 'fatima zaahra': 'fatima', 'fatima zahra': 'fatima', 'fatima zahrae': 'fatima',
+    weldi: 'weldi', benti: 'benti',
+    mrati: 'ana', // Mrati was removed: her old entries count under Ana
+  };
 
-  // Income (Madakhil) entries have no category: just amount, title/note and date.
-  // Older entries may still carry a "source" (Mbi3a, Salaire…); it becomes their title if they have none.
-  const OLD_SOURCES = { mbi3a: 'Mbi3a', salaire: 'Salaire', client: 'Client', autre: 'Autre' };
-  const INC = { icon: '💰', color: 'var(--accent)' };
+  // Income (Madakhil) sources. Each entry also has its own title/note.
+  const SOURCES = [
+    { key: 'skpro', label: 'SKPro', icon: '💼', color: 'var(--c-skpro)' },
+    { key: 'autre', label: 'Autre', icon: '💰', color: 'var(--accent)' },
+  ];
+  const SRC = Object.fromEntries(SOURCES.map(s => [s.key, s]));
+  // Older entries may carry an old source (Mbi3a, Salaire…); it becomes their title if they have none.
+  const OLD_SOURCES = { mbi3a: 'Mbi3a', salaire: 'Salaire', client: 'Client' };
 
   const NOTE_SUGGESTIONS = {
     expense: ['T9adiya', 'Mazout', 'Dwa', 'Lma w dow', 'Transport'],
@@ -158,10 +166,12 @@
     period: 'day',              // always open on "Aujourd'hui"
     day: todayISO(),            // anchor day for 'day' and 'week'
     month: monthOf(todayISO()), // last month of the window for monthly periods
-    filter: 'all',
+    filter: 'all',              // Masarif: category filter
+    incFilter: 'all',           // Madakhil: source filter (all / skpro / autre)
+    query: '',                  // word filter (note, category/source, amount)
     editingId: null,
     formKind: 'expense',
-    formCat: 'dar',
+    formCat: 'dar',             // category (expense) or source (income) picked in the form
   };
 
   // ---------- Elements ----------
@@ -176,6 +186,7 @@
     balExp: $('#balExp'), balInc: $('#balInc'), balNet: $('#balNet'),
     periodTabs: $('#periodTabs'),
     catTotals: $('#catTotals'), chips: $('#filterChips'), list: $('#list'),
+    search: $('#searchInput'), searchClear: $('#searchClear'), filterSum: $('#filterSum'),
     addBtn: $('#addBtn'), themeBtn: $('#themeBtn'), backupBtn: $('#backupBtn'),
     dlg: $('#expenseDialog'), form: $('#expenseForm'), formTitle: $('#formTitle'),
     amount: $('#amountInput'), amountErr: $('#amountError'),
@@ -183,7 +194,7 @@
     note: $('#noteInput'), noteLabel: $('#noteLabel'), noteChips: $('#noteChips'), noteList: $('#noteSuggestions'),
     mazoutField: $('#mazoutField'), mazout: $('#mazoutInput'), mazoutAll: $('#mazoutAll'), mazoutErr: $('#mazoutError'),
     date: $('#dateInput'), time: $('#timeInput'),
-    delBtn: $('#deleteBtn'),
+    delBtn: $('#deleteBtn'), saveBtn: $('#saveBtn'),
     backupDlg: $('#backupDialog'), backupStats: $('#backupStats'),
     gmailBtn: $('#gmailBtn'), jsonBtn: $('#jsonBtn'), restore: $('#restoreInput'),
     csvBtn: $('#csvBtn'), csvIncBtn: $('#csvIncBtn'),
@@ -249,12 +260,20 @@
     return [...CATEGORIES, ...LEGACY.filter(c => used.has(c.key))];
   }
 
+  // Word filter: case- and accent-insensitive, on title/note, category or source, and amount.
+  const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function matches(x, q) {
+    const label = x.kind === 'income' ? (SRC[x.source] || SRC.autre).label : (CAT[x.category] || CAT.autre).label;
+    return fold(`${x.note || ''} ${label} ${x.amount} ${moneyFmt.format(x.amount)}`).includes(q);
+  }
+
   // ---------- Render ----------
   function render() {
     const isInc = state.view === 'inc';
     document.body.classList.toggle('view-inc', isInc);
     el.viewTabs.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.view === state.view)));
     el.addBtn.setAttribute('aria-label', isInc ? 'Zid dakhel / Ajouter un revenu' : 'Zid masrouf / Ajouter');
+
 
     if (state.filter !== 'all' && !visibleCats().some(c => c.key === state.filter)) state.filter = 'all';
 
@@ -264,7 +283,7 @@
     el.periodTabs.querySelectorAll('[data-period]').forEach(b =>
       b.setAttribute('aria-checked', String(b.dataset.period === state.period)));
 
-    // Totals for both sides, so the balance strip is always right.
+    // Totals for both sides, so the balance strip is always right (never filtered).
     const expItems = state.items.filter(x => inPeriod(x.date));
     const incItems = state.income.filter(x => inPeriod(x.date));
     const expTotal = sumOf(expItems), incTotal = sumOf(incItems);
@@ -274,34 +293,39 @@
     el.balNet.textContent = signedMoney(net);
     el.balNet.className = net > 0 ? 'pos' : net < 0 ? 'neg' : '';
 
-    const items = isInc ? incItems : expItems;
-    const total = isInc ? incTotal : expTotal;
+    // Word filter first, then the category (Masarif) or source (Madakhil) filter.
+    const q = fold(state.query.trim());
+    const base = (isInc ? incItems : expItems).filter(x => !q || matches(x, q));
+    const defs = isInc ? SOURCES : visibleCats();
+    const keyOf = isInc ? (x => x.source) : (x => x.category);
+    const filter = isInc ? state.incFilter : state.filter;
+    const fdef = filter !== 'all' ? defs.find(c => c.key === filter) : null;
+    const items = base.filter(x => filter === 'all' || keyOf(x) === filter);
+    const total = sumOf(items);
+    const baseTotal = sumOf(base);
     const pl = isInc ? pluralInc : plural;
-    el.totalLabel.textContent = `${isInc ? 'Madakhil' : 'Masarif'} · ${periodName()}`;
+
+    el.totalLabel.textContent = [isInc ? 'Madakhil' : 'Masarif', fdef && fdef.label, q && `« ${state.query.trim()} »`, periodName()]
+      .filter(Boolean).join(' · ');
     el.total.textContent = money(total);
     el.count.textContent =
       state.period === 'week' ? `${pl(items.length)} · moyenne ${money(round2(total / 7))} / jour`
       : isMonthly(state.period) && state.period !== '1' ? `${pl(items.length)} · moyenne ${money(round2(total / Number(state.period)))} / mois`
       : pl(items.length);
 
-    // Per-category / per-source cards: every entry of the period is added to its group.
-    // Madakhil has no categories: hide the cards and filters there.
-    el.catTotals.hidden = isInc;
-    el.chips.parentElement.hidden = isInc;
-    const defs = isInc ? [] : visibleCats();
-    const keyOf = x => x.category;
-    const filter = isInc ? 'all' : state.filter;
+    // Per-category / per-source cards: every entry of the period (matching the word) is added to its group.
     const sums = Object.fromEntries(defs.map(c => [c.key, 0]));
     const counts = Object.fromEntries(defs.map(c => [c.key, 0]));
     let mazoutSum = 0;
-    items.forEach(x => {
+    base.forEach(x => {
       const k = keyOf(x);
       sums[k] = (sums[k] || 0) + x.amount;
       counts[k] = (counts[k] || 0) + 1;
       if (!isInc && x.category === 'voiture') mazoutSum += x.mazout || 0;
     });
+    el.catTotals.classList.toggle('two', isInc);
     el.catTotals.innerHTML = defs.map(c => {
-      const pct = total > 0 ? Math.round((sums[c.key] / total) * 100) : 0;
+      const pct = baseTotal > 0 ? Math.round((sums[c.key] / baseTotal) * 100) : 0;
       const sub = !isInc && c.key === 'voiture'
         ? `<span class="cat-sub">⛽ Mazout: <b>${money(round2(mazoutSum))}</b> · Akhrin: ${money(round2(sums.voiture - mazoutSum))}</span>`
         : '';
@@ -320,17 +344,24 @@
         ${color ? '<span class="dot"></span>' : ''}${esc(label)}</button>`;
     el.chips.innerHTML = chip('all', 'Kolchi · Tout') + defs.map(c => chip(c.key, c.label, c.color)).join('');
 
+    // Search box + result line
+    if (document.activeElement !== el.search) el.search.value = state.query;
+    el.search.placeholder = isInc ? 'Qelleb b kelma (ex: SKPro, avance…)' : 'Qelleb b kelma (ex: dwa, mazout…)';
+    el.searchClear.hidden = !state.query;
+    el.filterSum.hidden = !(q || fdef);
+    el.filterSum.innerHTML = `🔎 ${esc([fdef && fdef.label, q && `« ${state.query.trim()} »`].filter(Boolean).join(' · '))} : <b>${money(total)}</b> · ${pl(items.length)}`;
+
     updateBackupBanner();
 
     // List
     const all = isInc ? state.income : state.items;
-    const shown = items.filter(x => filter === 'all' || keyOf(x) === filter).sort(byNewest);
+    const shown = [...items].sort(byNewest);
     if (!shown.length) {
       let msg;
       if (all.length === 0) msg = isInc
         ? ['Ma kayn 7ta dakhel', 'Brek 3la <b>+</b> bach tzid l-madakhil (flos li dkhlou).']
         : ['Ma kayn 7ta masrouf', 'Brek 3la <b>+</b> bach tzid l-masrouf l-lowel.'];
-      else if (items.length) msg = ['Ma kayn walo f had l-filtre', 'Rien pour ce filtre.'];
+      else if ((isInc ? incItems : expItems).length) msg = ['Ma kayn walo f had l-filtre', 'Rien pour ce filtre / ce mot.'];
       else if (state.period === 'day') msg = state.day === todayISO()
         ? [isInc ? 'Ma kayn 7ta dakhel aujourd’hui' : 'Ma kayn 7ta masrouf aujourd’hui', 'Brek 3la <b>+</b> bach tzid.']
         : ['Ma kayn walo f had nhar', 'Rien ce jour-là.'];
@@ -364,8 +395,10 @@
 
   function itemHTML(x) {
     const isInc = x.kind === 'income';
-    const c = isInc ? { ...INC, label: x.note || 'Dakhel' } : (CAT[x.category] || CAT.autre);
-    const meta = [!isInc && x.note ? esc(x.note) : '', x.mazout ? `⛽ ${money(x.mazout)}` : '', esc(x.time || '')].filter(Boolean).join(' · ');
+    const src = isInc && (SRC[x.source] || SRC.autre);
+    // Income: the title is the note (or the source name); the source is shown underneath.
+    const c = isInc ? { ...src, label: x.note || src.label } : (CAT[x.category] || CAT.autre);
+    const meta = [isInc ? src.label : x.note ? esc(x.note) : '', x.mazout ? `⛽ ${money(x.mazout)}` : '', esc(x.time || '')].filter(Boolean).join(' · ');
     return `<button type="button" class="item" data-id="${esc(x.id)}" data-kind="${isInc ? 'income' : 'expense'}" style="--cat:${c.color}">
       <span class="item-icon" aria-hidden="true">${c.icon}</span>
       <span class="item-main">
@@ -381,8 +414,7 @@
 
   function renderCatPicker() {
     const isInc = state.formKind === 'income';
-    el.catPicker.parentElement.hidden = isInc; // no category for income
-    const opts = isInc ? [] : [...CATEGORIES];
+    const opts = isInc ? [...SOURCES] : [...CATEGORIES];
     if (!isInc && CAT[state.formCat] && CAT[state.formCat].legacy) opts.push(CAT[state.formCat]); // editing an old record
     el.catPicker.innerHTML = opts.map(c =>
       `<button type="button" class="cat-opt" role="radio" data-cat="${c.key}" style="--cat:${c.color}" aria-checked="${state.formCat === c.key}">
@@ -406,7 +438,8 @@
     const isInc = (record ? record.kind : kind) === 'income';
     state.formKind = isInc ? 'income' : 'expense';
     state.editingId = record ? record.id : null;
-    if (isInc) state.formCat = null;
+    if (isInc) state.formCat = record ? (SRC[record.source] ? record.source : 'autre')
+      : (state.incFilter !== 'all' ? state.incFilter : 'skpro');
     else state.formCat = record ? record.category
       : (state.filter !== 'all' && !CAT[state.filter].legacy ? state.filter : 'dar');
     el.formTitle.textContent = isInc
@@ -414,7 +447,8 @@
       : (record ? 'Bdel masrouf · Modifier' : 'Zid masrouf · Ajouter');
     el.catLegend.textContent = isInc ? 'Masdar / Source' : 'Catégorie / Chkoun';
     el.noteLabel.innerHTML = isInc ? 'Titre / Note <small>(ex: chnou had l-flos)</small>' : 'Note <small>(ikhtiyari / optionnel)</small>';
-    el.note.placeholder = isInc ? 'ex: Khlas dyal l-khedma' : 'ex: T9adiya';
+    el.note.placeholder = isInc ? 'ex: Khlas, avance, commande…' : 'ex: T9adiya';
+    el.saveBtn.textContent = record ? 'Sjjel tabdil · Enregistrer' : 'Sjjel · Enregistrer';
     el.amount.value = record ? record.amount : '';
     el.mazout.value = record && record.mazout ? record.mazout : '';
     el.note.value = record ? record.note || '' : '';
@@ -465,7 +499,7 @@
       updatedAt: now,
     };
     const record = isInc
-      ? { ...base, kind: 'income' }
+      ? { ...base, kind: 'income', source: SRC[state.formCat] ? state.formCat : 'autre' }
       : { ...base, kind: 'expense', category: state.formCat, mazout };
 
     if (existing) Object.assign(existing, record); else list.push(record);
@@ -516,16 +550,16 @@
   }
 
   function buildIncomeCSV() {
-    const lines = ['Date,Time,Titre_Note,Amount_DH'];
+    const lines = ['Date,Time,Source,Titre_Note,Amount_DH'];
     chrono(state.income).forEach(x => lines.push([
-      x.date, x.time || '', x.note || '', x.amount.toFixed(2),
+      x.date, x.time || '', (SRC[x.source] || SRC.autre).label, x.note || '', x.amount.toFixed(2),
     ].map(csvCell).join(',')));
     return '﻿' + lines.join('\r\n') + '\r\n';
   }
 
   function backupPayload() {
     return {
-      app: APP, version: 3, exportedAt: new Date().toISOString(), currency: 'MAD',
+      app: APP, version: 4, exportedAt: new Date().toISOString(), currency: 'MAD',
       count: { expenses: state.items.length, income: state.income.length },
       expenses: [...state.items].sort(byNewest),
       income: [...state.income].sort(byNewest),
@@ -643,9 +677,14 @@
     if (!r || typeof r !== 'object') return null;
     const b = baseFields(r);
     if (!b) return null;
-    const oldSource = String(r.source ?? r.Source ?? '').trim();
-    const note = b.note || OLD_SOURCES[oldSource.toLowerCase()] || oldSource.slice(0, 80);
-    return { ...b, kind: 'income', note };
+    if (!b.note && r.Titre_Note) b.note = String(r.Titre_Note).slice(0, 80);
+    const raw = String(r.source ?? r.Source ?? '').trim();
+    const key = raw.toLowerCase().replace(/[\s-]/g, '');
+    // Known sources stay; entries without one count as SKPro if their title says so, else Autre.
+    const source = SRC[key] ? key : /sk\s*-?\s*pro/i.test(b.note) ? 'skpro' : 'autre';
+    // An old source name (Mbi3a, Salaire…) becomes the title when there is none.
+    const note = b.note || (SRC[key] ? '' : OLD_SOURCES[key] || raw.slice(0, 80));
+    return { ...b, kind: 'income', source, note };
   }
 
   const normalizeAny = r => (r && r.kind === 'income') ? normalizeIncome(r) : normalizeRecord(r);
@@ -829,6 +868,7 @@
   function bind() {
     el.viewTabs.addEventListener('click', e => {
       const b = e.target.closest('[data-view]'); if (!b) return;
+      if (state.view !== b.dataset.view) state.query = ''; // each view starts without a word filter
       state.view = b.dataset.view;
       render();
     });
@@ -851,8 +891,10 @@
       render();
     });
 
-    const setFilter = f => { state.filter = f; render(); };
-    const currentFilter = () => state.filter;
+    const setFilter = f => { if (state.view === 'inc') state.incFilter = f; else state.filter = f; render(); };
+    const currentFilter = () => state.view === 'inc' ? state.incFilter : state.filter;
+    el.search.addEventListener('input', () => { state.query = el.search.value; render(); });
+    el.searchClear.addEventListener('click', () => { state.query = ''; el.search.value = ''; render(); el.search.focus(); });
     el.chips.addEventListener('click', e => { const b = e.target.closest('[data-filter]'); if (b) setFilter(b.dataset.filter); });
     el.catTotals.addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) setFilter(currentFilter() === b.dataset.cat ? 'all' : b.dataset.cat); });
 
@@ -956,7 +998,8 @@
         if (!n) return;
         if (n.kind === 'income') state.income.push(n); else state.items.push(n);
         // Save upgraded records once (e.g. "divers" → "voiture", missing kind/mazout fields).
-        if (n.kind !== r.kind || n.category !== r.category || (n.mazout ?? 0) !== (r.mazout ?? 0) || 'source' in r) migrated.push(n);
+        if (n.kind !== r.kind || n.category !== r.category || (n.mazout ?? 0) !== (r.mazout ?? 0)
+          || n.source !== r.source || (n.note || '') !== (r.note || '')) migrated.push(n);
       });
       if (migrated.length) await Store.putMany(migrated);
     } catch (e) {

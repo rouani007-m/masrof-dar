@@ -23,6 +23,7 @@
   --c-hayat: #C77A1A;
   --c-voiture: #B5483B;
   --c-legacy: #6B7280;
+  --c-skpro: #2563EB;
   color-scheme: light;
 }
 
@@ -48,6 +49,7 @@
     --c-hayat: #E8A54F;
     --c-voiture: #EE7D6F;
     --c-legacy: #9CA3AF;
+    --c-skpro: #60A5FA;
     color-scheme: dark;
   }
 }
@@ -72,6 +74,7 @@
   --c-hayat: #E8A54F;
   --c-voiture: #EE7D6F;
   --c-legacy: #9CA3AF;
+  --c-skpro: #60A5FA;
   color-scheme: dark;
 }
 
@@ -107,10 +110,10 @@ h1, h2, h3, p { margin: 0; }
 }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark {
-  display: grid; place-items: center;
-  width: 34px; height: 34px; border-radius: 10px;
-  background: var(--accent); color: var(--accent-ink);
+  display: block; width: 36px; height: 36px; flex: none; border-radius: 10px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #3DBB7A 35%, transparent), 0 4px 14px color-mix(in srgb, #3DBB7A 25%, transparent);
 }
+.brand-mark svg { display: block; border-radius: 10px; }
 .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .topbar-actions { display: flex; gap: 4px; }
 
@@ -451,3 +454,27 @@ body.view-inc .total-card { border-top-color: var(--c-mohammed); }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 15px; }
 .setting select { width: auto; min-width: 150px; }
 .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* ---------- Madakhil sources + word search ---------- */
+.cats.two { grid-template-columns: 1fr 1fr; }
+.search {
+  position: relative; display: flex; align-items: center; margin-top: 4px;
+  color: var(--muted);
+}
+.search svg { position: absolute; left: 14px; pointer-events: none; }
+.search input {
+  width: 100%; min-height: 46px; padding: 0 44px 0 42px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 15px;
+}
+.search input::-webkit-search-cancel-button { display: none; }
+.search input:focus { outline: none; border-color: var(--accent); }
+.search-clear {
+  position: absolute; right: 4px; width: 40px; height: 40px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--muted); font-size: 16px;
+}
+.filter-sum {
+  margin-top: 8px; padding: 10px 12px; border-radius: 12px;
+  background: var(--accent-soft); color: var(--text); font-size: 14px;
+}
+.filter-sum b { color: var(--accent); }

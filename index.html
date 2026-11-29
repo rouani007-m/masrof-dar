@@ -18,7 +18,14 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
+          <svg viewBox="0 0 64 64" width="36" height="36">
+            <rect width="64" height="64" rx="15" fill="#1E1E1E"/>
+            <path d="M14 27 32 13l18 14" fill="none" stroke="#3DBB7A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="15" y="27" width="34" height="25" rx="5" fill="#3DBB7A"/>
+            <rect x="41" y="35" width="8" height="9" rx="3" fill="#1E1E1E"/>
+            <circle cx="45" cy="39.5" r="1.6" fill="#3DBB7A"/>
+            <text x="28" y="44.5" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="11" fill="#1E1E1E">MY</text>
+          </svg>
         </span>
         <h1>Masrof Yawmi</h1>
       </div>
@@ -84,12 +91,18 @@
         </div>
       </section>
 
-      <!-- Per category (Masarif only) -->
-      <section class="cats" id="catTotals" aria-label="Total par catégorie"></section>
+      <!-- Per category (Masarif) or per source (Madakhil: SKPro / Autre) -->
+      <section class="cats" id="catTotals" aria-label="Total par catégorie ou source"></section>
 
-      <!-- Filter -->
+      <!-- Filter: chips + word search -->
       <section class="filter" aria-label="Filtrer">
         <div class="chips" id="filterChips" role="radiogroup" aria-label="Filtrer"></div>
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="searchInput" type="search" enterkeyhint="search" placeholder="Qelleb b kelma…" aria-label="Filtrer par mot" autocomplete="off">
+          <button type="button" class="search-clear" id="searchClear" aria-label="Mse7 l-recherche" hidden>✕</button>
+        </div>
+        <p class="filter-sum" id="filterSum" hidden></p>
       </section>
 
       <!-- List -->
